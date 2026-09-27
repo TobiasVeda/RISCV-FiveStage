@@ -2,8 +2,8 @@ package FiveStage
 import Chisel.MuxLookup
 import FiveStage.ImmFormat._
 import chisel3._
-import chisel3.util.{BitPat, MuxCase}
 import chisel3.experimental.MultiIOModule
+
 
 
 class InstructionDecode extends MultiIOModule {
@@ -30,6 +30,7 @@ class InstructionDecode extends MultiIOModule {
 				val writeAddress = Input(UInt(32.W))	// round-trip wire
 			}
 			val out = new Bundle {
+				val PC = Output(UInt(32.W))
 				val branchType = Output(UInt(3.W))
 				val op1 = Output(UInt(32.W))		// register or PC
 				val op2 = Output(UInt(32.W))		// register or immediate
@@ -37,12 +38,13 @@ class InstructionDecode extends MultiIOModule {
 				val controlSignals = Output(new ControlSignals)	// round-trip wire
 				val writeAddress = Output(UInt(32.W))			// round-trip wire
 				val rs2 = Output(UInt(32.W)) // needed for SW in MEM
+				val immideate = Output(UInt(32.W)) // needed to calculate branchTarget for branch instructions in EX
 			}
 		}
 	)
 	
 	val registers = Module(new Registers)
-	val decoder   = Module(new Decoder)
+	val decoder = Module(new Decoder)
 
 	//===Setup. You should not change this code.=========
 	registers.testHarness.setup := testHarness.registerSetup
@@ -66,35 +68,35 @@ class InstructionDecode extends MultiIOModule {
 	// assumes this fixes all converting with STYPE SW
 	decoder.io.instruction := io.in.instruction.asTypeOf(new Instruction)
 
+	io.out.PC := io.in.PC
 	io.out.controlSignals := decoder.io.controlSignals
 	io.out.branchType := decoder.io.branchType
 	io.out.operation := decoder.io.ALUop
-	
+
+
+	val ImmTypeMapping = Seq(
+		ITYPE -> io.in.instruction.immediateIType.pad(32).asUInt,
+		STYPE -> io.in.instruction.immediateSType.pad(32).asUInt,
+		BTYPE -> io.in.instruction.immediateBType.pad(32).asUInt,
+		UTYPE -> io.in.instruction.immediateUType.pad(32).asUInt,
+		JTYPE -> io.in.instruction.immediateJType.pad(32).asUInt,
+		//			ZTYPE -> io.instructionIn.immediateZType.asUInt	//shamt?
+	)
+	// Not always an immediate. Could be garbage, but won't be used if it is
+	val immediate:UInt = MuxLookup(decoder.io.immType, 0.U(32.W), ImmTypeMapping)
+
+	io.out.op1 := Mux(				// determine ALU operand 1 value
+		decoder.io.op1Select === 0.U,
+		registers.io.readData1, 	// rs1
+		io.in.PC,					// PC
+	)
+	io.out.op2 := Mux(	// determine ALU operand 2 value
+		decoder.io.op2Select === 0.U,
+		registers.io.readData2,		// rs2
+		immediate 					// immediate
+	)
+
 	io.out.rs2 := registers.io.readData2 // SW in MEM
-	
-	when((decoder.io.op1Select === 0.U)) {
-		// op1Select false -> resgisterRs1 points to a register
-		io.out.op1 := registers.io.readData1
-	}.otherwise {
-		// op1Select true -> resgisterRs1 is the PC
-		io.out.op1 := io.in.PC
-	}
-	when((decoder.io.op2Select === 0.U)) {
-		// op2Select false -> resgisterRs2 points to a register
-		io.out.op2 := registers.io.readData2
-	}.otherwise {
-		// op2Select true -> resgisterRs2 is an immediate,
-		//  does not have to decode address to value
-		
-		// TODO
-		val ImTypeMapping = Seq(
-			ITYPE -> io.in.instruction.immediateIType.pad(32).asUInt,
-			STYPE -> io.in.instruction.immediateSType.pad(32).asUInt,
-			BTYPE -> io.in.instruction.immediateBType.pad(32).asUInt,
-			UTYPE -> io.in.instruction.immediateUType.pad(32).asUInt,
-			JTYPE -> io.in.instruction.immediateJType.pad(32).asUInt,
-//			ZTYPE -> io.instructionIn.immediateZType.asUInt	//shamt?
-		)
-		io.out.op2 := MuxLookup(decoder.io.immType, 0.U(32.W), ImTypeMapping)
-	}
+	io.out.immideate := immediate 		 // branchTarget in EX
+
 }

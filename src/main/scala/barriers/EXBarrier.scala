@@ -15,30 +15,23 @@ class EXBarrier extends MultiIOModule {
 				val controlSignals = Input(new ControlSignals)
 				val writeAddress = Input(UInt(32.W))
 				val rs2 = Input(UInt(32.W)) // needed for SW in MEM
+				val branchTarget = Input(UInt(32.W))
+				val shoudlBranch = Input(Bool())
 			}
 			val out = new Bundle {
 				val result = Output(UInt(32.W))
 				val controlSignals = Output(new ControlSignals)
 				val writeAddress = Output(UInt(32.W))
 				val rs2 = Output(UInt(32.W)) // needed for SW in MEM
+				val branchTarget = Output(UInt(32.W))
+				val shoudlBranch = Output(Bool())
 			}
 		}
 	)
 
 	// delay by storing in register and connecting register to io.out
 	// takes one cycle to access/update register
-	val resultDelayRegister = RegInit(0.U(32.W))
-	val controlSignalDelayRegister = RegInit(0.U.asTypeOf(new ControlSignals))
-	val writeAddressDelayRegister = RegInit(0.U(32.W))
-	val rs2DelayRegister = RegInit(0.U(32.W))
-	
-	resultDelayRegister := io.in.result
-	controlSignalDelayRegister := io.in.controlSignals
-	writeAddressDelayRegister := io.in.writeAddress
-	rs2DelayRegister := io.in.rs2
-	
-	io.out.result := resultDelayRegister
-	io.out.controlSignals := controlSignalDelayRegister
-	io.out.writeAddress := writeAddressDelayRegister
-	io.out.rs2 := rs2DelayRegister
+	val delayRegister = RegInit(0.U.asTypeOf(io.in))
+	delayRegister := io.in
+	io.out := delayRegister
 }

@@ -24,6 +24,10 @@ class InstructionFetch extends MultiIOModule {
 	 */
 	val io = IO(
 		new Bundle {
+			val in = new Bundle {
+				val shouldBranch = Input(Bool()) // Might be needed when pipelining IDK
+				val branchTarget = Input(UInt(32.W)) // Comes from EX, is branchTarget or this.io.out.PC
+			}
 			val out = new Bundle {
 				val PC = Output(UInt(32.W))
 				val instruction = Output(new Instruction)
@@ -48,8 +52,13 @@ class InstructionFetch extends MultiIOModule {
 	
 	io.out.PC := PC
 	IMEM.io.instructionAddress := PC // connects PC to IMEM
-	
-	PC := PC + 4.U	// iterate PC by 1 full word
+
+	// Mux if IF. Alternative is doing the PC+4 in EX, but will probably cause issues when pipelining IDK
+	PC := Mux(
+		io.in.shouldBranch,
+		io.in.branchTarget,
+		PC + 4.U	// iterate PC by 1 full word
+	)
 		
 	val instruction = Wire(new Instruction)	// instruction "object"
 	instruction := IMEM.io.instruction.asTypeOf(new Instruction) // get the next instruction from IMEM as type Instruction

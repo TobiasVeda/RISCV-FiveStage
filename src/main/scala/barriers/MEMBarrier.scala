@@ -14,13 +14,13 @@ class MEMBarrier extends MultiIOModule {
 				val ALUResult = Input(UInt(32.W))
 				val DMEMData = Input(UInt(32.W))
 				val controlSignals = Input(new ControlSignals)
-				val writeAddress = Input(UInt(32.W))
+				val writeAddress = Input(UInt(5.W))
 			}
 			val out = new Bundle {
 				val ALUResult = Output(UInt(32.W))
 				val DMEMData = Output(UInt(32.W))
 				val controlSignals = Output(new ControlSignals)
-				val writeAddress = Output(UInt(32.W))
+				val writeAddress = Output(UInt(5.W))
 			}
 		}
 	)

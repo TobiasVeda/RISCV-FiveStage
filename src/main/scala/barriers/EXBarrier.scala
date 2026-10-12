@@ -13,7 +13,7 @@ class EXBarrier extends MultiIOModule {
 			val in = new Bundle {
 				val result = Input(UInt(32.W))
 				val controlSignals = Input(new ControlSignals)
-				val writeAddress = Input(UInt(32.W))
+				val writeAddress = Input(UInt(5.W))
 				val rs2 = Input(UInt(32.W)) // needed for SW in MEM
 				val branchTarget = Input(UInt(32.W))
 				val shoudlBranch = Input(Bool())
@@ -21,7 +21,7 @@ class EXBarrier extends MultiIOModule {
 			val out = new Bundle {
 				val result = Output(UInt(32.W))
 				val controlSignals = Output(new ControlSignals)
-				val writeAddress = Output(UInt(32.W))
+				val writeAddress = Output(UInt(5.W))
 				val rs2 = Output(UInt(32.W)) // needed for SW in MEM
 				val branchTarget = Output(UInt(32.W))
 				val shoudlBranch = Output(Bool())

@@ -11,42 +11,93 @@ class Execute extends MultiIOModule {
 	val io = IO(
 		new Bundle {
 			val in = new Bundle {
-				val PC = Input(UInt(32.W))
 				val branchType = Input(UInt(3.W))
 				val operation = Input(UInt(4.W))	// operation to be performed
-				val op1 = Input(UInt(32.W)) 	// rs1 OR PC. CANNOT be both
-				val op2 = Input(UInt(32.W))		// rs2 OR Imm. CANNOT be both
 				val controlSignals = Input(new ControlSignals)
-				val writeAddress = Input(UInt(32.W)) // rd
-				val rs2 = Input(UInt(32.W)) // needed for SW in MEM
-				val immideate = Input(UInt(32.W)) // needed to calculate branchTarget for branch instructions
+				val writeAddress = Input(UInt(5.W)) // rd
+				val op1Select = Input(Bool())
+				val op2Select = Input(Bool())
+				val rs1 = Input(UInt(32.W))
+				val rs2 = Input(UInt(32.W))
+				val rs1Address = Input(UInt(5.W))
+				val rs2Address = Input(UInt(5.W))
+				val PC = Input(UInt(32.W))
+				val immediate = Input(UInt(32.W))
+
+				// Forwarding unit
+				val dataMEM = Input(UInt(32.W)) // ALUResult from MEM
+				val addressMEM = Input(UInt(32.W)) // writeAddress from MEM
+				val regWriteMEM = Input(Bool())
+				val dataWB = Input(UInt(32.W)) // ALUResult from WB
+				val addressWB = Input(UInt(32.W)) // writeAddress from WB
+				val regWriteWB = Input(Bool())
+				val isLoad = Input(Bool())	// need to stall if dependent on load
 			}
 			val out = new Bundle {
 				val result = Output(UInt(32.W))
 				val controlSignals = Output(new ControlSignals)
-				val writeAddress = Output(UInt(32.W))
-				val rs2 = Output(UInt(32.W)) // needed for SW in MEM
-				val branchTarget = Output(UInt(32.W))	// DOES NOT get sent to MEM
-				val shoudlBranch = Output(Bool())		// DOES NOT get sent to MEM
+				val writeAddress = Output(UInt(5.W))
+				val rs2 = Output(UInt(32.W))			// Needed in MEM for sw
+				val branchTarget = Output(UInt(32.W))	// DOES NOT get sent to MEM. Goes to IF
+				val shoudlBranch = Output(Bool())		// DOES NOT get sent to MEM. Goes to IF
+				val shouldFreeze = Output(Bool())		// DOES NOT get sent to EXBarrier, must prevent the pipeline to progress
 			}
 		}
 	)
 
+	val shouldFreeze1 =
+		!io.in.op1Select &&
+		io.in.rs1Address === io.in.addressMEM &&
+		io.in.regWriteMEM &&
+		io.in.isLoad
+	val shouldFreeze2 =
+		!io.in.op2Select &&
+		io.in.rs2Address === io.in.addressMEM &&
+		io.in.regWriteMEM &&
+		io.in.isLoad
+	val shouldFreeze = shouldFreeze1 || shouldFreeze2
+	io.out.shouldFreeze := shouldFreeze
+
+
+	// determine ALU operand 1 value
+	val op1 = Mux(
+		io.in.op1Select,
+		io.in.PC,
+		MuxCase(io.in.rs1, Seq( // Forwarding unit for op2 to prevent RAW hazard
+				(io.in.rs1Address === io.in.addressMEM && io.in.regWriteMEM) -> (io.in.dataMEM),	// Check if register is in MEM,
+				(io.in.rs1Address === io.in.addressWB && io.in.regWriteWB) -> (io.in.dataWB)		// then check if is in WB.
+			)																						// Default is to use from ID
+		)
+	)
+	// determine ALU operand 2 value
+	val rs2 = MuxCase(io.in.rs2, Seq( // Forwarding unit for op2 to prevent RAW hazard
+					(io.in.rs2Address === io.in.addressMEM && io.in.regWriteMEM) -> (io.in.dataMEM),	// Check if register is in MEM,
+					(io.in.rs2Address === io.in.addressWB && io.in.regWriteWB) -> (io.in.dataWB)		// then check if is in WB.
+				)																						// Default is to use from ID
+			)
+	val op2 = Mux(
+		io.in.op2Select,
+		io.in.immediate,
+		rs2
+	)
+
+
 	// ALU operations
 	val ALUoperationsMapping = Seq(
-		ADD    -> (io.in.op1 + io.in.op2),
-		SUB    -> (io.in.op1 - io.in.op2),
-		AND    -> (io.in.op1 & io.in.op2),
-		OR     -> (io.in.op1 | io.in.op2),
-		XOR    -> (io.in.op1 ^ io.in.op2),
+		ADD    -> (op1 + op2),
+		SUB    -> (op1 - op2),
+		AND    -> (op1 & op2),
+		OR     -> (op1 | op2),
+		XOR    -> (op1 ^ op2),
 		// something something sign-extend
-		SLT    -> (io.in.op1.asSInt < io.in.op2.asSInt).asUInt,     // signed compare, widen Bool->UInt
-		SLTU   -> (io.in.op1 < io.in.op2).asUInt,                   // unsigned compare, widen Bool->UInt
-		SRA    -> (io.in.op1.asSInt >> io.in.op2(4, 0)).asUInt,     // arithmetic shift, sign-extend, only bottom 5 bits of shamt
-		SRL    -> (io.in.op1 >> io.in.op2(4, 0)),                   // logical shift, zero-extend, only bottom 5 bits of shamt
-		SLL    -> (io.in.op1 << io.in.op2(4, 0))(31, 0),            // logical shift, zero-fill right, truncate to 32b
-		COPY_A -> io.in.op1,
-		COPY_B -> io.in.op2
+		SLT    -> (op1.asSInt < op2.asSInt).asUInt,     // signed compare, widen Bool->UInt
+		SLTU   -> (op1 < op2).asUInt,                   // unsigned compare, widen Bool->UInt
+		SRA    -> (op1.asSInt >> op2(4, 0)).asUInt,     // arithmetic shift, sign-extend, only bottom 5 bits of shamt
+		SRL    -> (op1 >> op2(4, 0)),                   // logical shift, zero-extend, only bottom 5 bits of shamt
+		SLL    -> (op1 << op2(4, 0))(31, 0),            // logical shift, zero-fill right, truncate to 32b
+		COPY_A -> op1,
+		COPY_B -> op2,
+		DC -> 0.U
 	)
 
 
@@ -71,20 +122,29 @@ class Execute extends MultiIOModule {
 	io.out.shoudlBranch :=  MuxLookup(io.in.branchType, false.B, branchCriteriaMapping)
 
 	// branch target
-	// Explicitly sets branchTarget as 0 when is not branch/jump. Not actually needed. Correct version below
+	// Explicitly sets branchTarget as 0 when is not branch/jump. Not actually needed. "Correct" version below
 	io.out.branchTarget := MuxCase(0.U, Seq(							// default 0
 			io.in.controlSignals.jump -> (ALUResult), 					// if jump, target is calculated from ALU PC+immediate (op1+op2)
-			io.in.controlSignals.branch -> (io.in.PC + io.in.immideate) // if branch, target is PC plus manually wired immediate
+			io.in.controlSignals.branch -> (io.in.PC + io.in.immediate) // if branch, target is PC plus manually wired immediate
 		)
 	)
-	// correct solution
+	// "correct" solution
 //	io.out.branchTarget := Mux(
 //		io.in.controlSignals.branch,
-//		io.in.PC + io.in.immideate,
+//		io.in.PC + io.in.immidiate,
 //		ALUResult
 //	)
 
 	io.out.controlSignals := io.in.controlSignals
 	io.out.writeAddress := io.in.writeAddress
-	io.out.rs2 := io.in.rs2
+	io.out.rs2 := rs2
+
+	when(shouldFreeze) {
+		io.out.result := 0.U
+		io.out.controlSignals := ControlSignals.nop
+		io.out.writeAddress := 0.U
+		io.out.rs2 := 0.U
+		io.out.branchTarget := 0.U
+		io.out.shoudlBranch := false.B
+	}
 }

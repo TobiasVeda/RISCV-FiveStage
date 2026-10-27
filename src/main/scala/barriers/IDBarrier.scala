@@ -11,6 +11,7 @@ class IDBarrier extends MultiIOModule {
 	val io = IO(
 		new Bundle {
 			val freeze = Input(Bool())
+			val bubble = Input(Bool())
 
 			val in = new Bundle {
 				val branchType = Input(UInt(3.W))
@@ -45,9 +46,28 @@ class IDBarrier extends MultiIOModule {
 
 	// delay by storing in register and connecting register to io.out
 	// takes one cycle to access/update register
-	val delayRegister = RegInit(0.U(io.in.getWidth.W))
-	when(!io.freeze) {
+
+	val nop = Wire(chiselTypeOf(io.in))
+	nop.branchType := branchType.DC
+	nop.operation := ALUOps.DC
+	nop.controlSignals := ControlSignals.nop
+	nop.writeAddress := 0.U
+	nop.op1Select := false.B
+	nop.op2Select := false.B
+	nop.rs1 := 0.U
+	nop.rs2 := 0.U
+	nop.rs1Address := 0.U
+	nop.rs2Address := 0.U
+	nop.PC := 0.U
+	nop.immediate := 0.U
+
+	val delayRegister = RegInit(nop.asUInt())
+
+	when(io.bubble) { // send bubble/nop
+		delayRegister := nop.asUInt()
+	}.elsewhen(!io.freeze) { // update pipeline register when not freezing/stalling
 		delayRegister := io.in.asUInt
 	}
+
 	io.out := delayRegister.asTypeOf(io.out)
 }

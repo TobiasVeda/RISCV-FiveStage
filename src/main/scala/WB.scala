@@ -15,9 +15,9 @@ class Writeback() extends MultiIOModule {
 				val writeAddress = Input(UInt(5.W))
 			}
 			val out = new Bundle {
-				val rdData = Output(UInt(32.W))
-				val controlSignals = Output(new ControlSignals)
-				val writeAddress = Output(UInt(5.W))
+				val rdData = Output(UInt(32.W)) // also send to EX forwarding unit (RAW)
+				val controlSignals = Output(new ControlSignals) // also send to EX forwarding unit (RAW)
+				val writeAddress = Output(UInt(5.W)) // also send to EX forwarding unit (RAW)
 			}
 		}
 	)

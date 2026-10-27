@@ -24,9 +24,9 @@ class InstructionDecode extends MultiIOModule {
 			val in = new Bundle {
 				val instruction = Input(new Instruction)
 				val PC = Input(UInt(32.W))
-				val writeEnable = Input(Bool())			// round-trip wire
-				val writeData = Input(UInt(32.W))		// round-trip wire
-				val writeAddress = Input(UInt(5.W))		// round-trip wire
+				val RTWwriteEnable = Input(Bool())			// round-trip wire. Also enables write-through
+				val RTWwriteData = Input(UInt(32.W))		// round-trip wire. Also enables write-through
+				val RTWwriteAddress = Input(UInt(5.W))		// round-trip wire. Also enables write-through
 			}
 			val out = new Bundle {
 				val branchType = Output(UInt(3.W))
@@ -41,6 +41,10 @@ class InstructionDecode extends MultiIOModule {
 				val rs2Address = Output(UInt(5.W))
 				val PC = Output(UInt(32.W))
 				val immediate = Output(UInt(32.W))
+
+				val RTWwriteEnable = Output(Bool())			// send to EX forwarding unit only
+				val RTWwriteData = Output(UInt(32.W))		// send to EX forwarding unit only
+				val RTWwriteAddress = Output(UInt(5.W))		// send to EX forwarding unit only
 			}
 		}
 	)
@@ -61,9 +65,9 @@ class InstructionDecode extends MultiIOModule {
 	// Register File
 	registers.io.readAddress1 := io.in.instruction.registerRs1 	// register source 1
 	registers.io.readAddress2 := io.in.instruction.registerRs2 	// register source 2
-	registers.io.writeEnable  := io.in.writeEnable				// passed from later stage (control signal)
-	registers.io.writeAddress := io.in.writeAddress 			// register destination, passed from later stage
-	registers.io.writeData    := io.in.writeData				// passed from later stage (result)
+	registers.io.writeEnable  := io.in.RTWwriteEnable			// passed from later stage (control signal)
+	registers.io.writeAddress := io.in.RTWwriteAddress 			// register destination, passed from later stage
+	registers.io.writeData    := io.in.RTWwriteData				// passed from later stage (result)
 	
 	io.out.writeAddress := io.in.instruction.registerRd // send on detour before going in through io.in.writeAddress
 
@@ -88,23 +92,24 @@ class InstructionDecode extends MultiIOModule {
 
 	io.out.op1Select := decoder.io.op1Select === 1.U
 	io.out.op2Select := decoder.io.op2Select === 1.U
-//	io.out.rs1 := registers.io.readData1
-//	io.out.rs2 := registers.io.readData2
 	io.out.rs1Address := io.in.instruction.registerRs1
 	io.out.rs2Address := io.in.instruction.registerRs2
 	io.out.PC := io.in.PC
 	io.out.immediate := immediate
 
-
 	io.out.rs1 := Mux(
-		io.in.instruction.registerRs1 === io.in.writeAddress && io.in.writeEnable && io.in.writeAddress =/= 0.U,
-		io.in.writeData,
+		io.in.instruction.registerRs1 === io.in.RTWwriteAddress && io.in.RTWwriteEnable && io.in.RTWwriteAddress =/= 0.U,
+		io.in.RTWwriteData,
 		registers.io.readData1
 	)
 	io.out.rs2 := Mux(
-		io.in.instruction.registerRs2 === io.in.writeAddress && io.in.writeEnable && io.in.writeAddress =/= 0.U,
-		io.in.writeData,
+		io.in.instruction.registerRs2 === io.in.RTWwriteAddress && io.in.RTWwriteEnable && io.in.RTWwriteAddress =/= 0.U,
+		io.in.RTWwriteData,
 		registers.io.readData2
 	)
 
+	// Forward to EX. Needed if dependant instruction leaves WB before it can read it.
+	io.out.RTWwriteEnable := RegNext(io.in.RTWwriteEnable)
+	io.out.RTWwriteData := RegNext(io.in.RTWwriteData)
+	io.out.RTWwriteAddress := RegNext(io.in.RTWwriteAddress)
 }

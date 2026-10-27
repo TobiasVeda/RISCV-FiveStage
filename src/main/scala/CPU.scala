@@ -64,7 +64,23 @@ class CPU extends MultiIOModule {
 
 	//======================
 	// ID -> IDBarrier -> EX
-	IDBarrier.io.in := ID.io.out
+//	IDBarrier.io.in := ID.io.out
+
+	IDBarrier.io.in.branchType := ID.io.out.branchType
+	IDBarrier.io.in.operation := ID.io.out.operation
+	IDBarrier.io.in.controlSignals := ID.io.out.controlSignals
+	IDBarrier.io.in.writeAddress := ID.io.out.writeAddress
+	IDBarrier.io.in.op1Select := ID.io.out.op1Select
+	IDBarrier.io.in.op2Select := ID.io.out.op2Select
+	IDBarrier.io.in.rs1 := ID.io.out.rs1
+	IDBarrier.io.in.rs2 := ID.io.out.rs2
+	IDBarrier.io.in.rs1Address := ID.io.out.rs1Address
+	IDBarrier.io.in.rs2Address := ID.io.out.rs2Address
+	IDBarrier.io.in.PC := ID.io.out.PC
+	IDBarrier.io.in.immediate := ID.io.out.immediate
+	// EX <- ID.io.out.RTWwriteEnable
+	// EX <-ID.io.out.RTWwriteData
+	// EX <-ID.io.out.RTWwriteAddress
 
 	EX.io.in.branchType := IDBarrier.io.out.branchType
 	EX.io.in.operation := IDBarrier.io.out.operation
@@ -84,7 +100,10 @@ class CPU extends MultiIOModule {
 	// EX <- WB.io.out.writeAddress
 	// EX.io.in.isLoad <- MEM.io.out.controlSignals.memRead
 
-	// WB+MEM -> EX (forwarding unit (RAW hazard))
+	// WB+MEM+ID -> EX (forwarding unit (RAW hazard))
+	EX.io.in.RTWdataID 	:= ID.io.out.RTWwriteData
+	EX.io.in.RTWaddressID	:= ID.io.out.RTWwriteAddress
+	EX.io.in.RTWregWriteID	:= ID.io.out.RTWwriteEnable
 	EX.io.in.dataMEM    := MEM.io.out.ALUResult
 	EX.io.in.addressMEM := MEM.io.out.writeAddress
 	EX.io.in.regWriteMEM := MEM.io.out.controlSignals.regWrite
@@ -104,6 +123,8 @@ class CPU extends MultiIOModule {
 	// IF <- EX.io.out.shouldFreeze
 	// IFBarrier <- EX.io.out.shouldFreeze
 	// IDBarrier <- EX.io.out.shouldFreeze
+	// IFBarrier <- EX.io.out.shouldBubble
+	// IDBarrier <- EX.io.out.shouldBubble
 
 	MEM.io.in.result := EXBarrier.io.out.result
 	MEM.io.in.controlSignals := EXBarrier.io.out.controlSignals
@@ -113,14 +134,17 @@ class CPU extends MultiIOModule {
 	// IF <- EXBarrier.io.out.shouldBranch
 
 
-	// EXBarrier -> IF (jump/branch target, and if it should jump/branch)
-	IF.io.in.shouldBranch := EXBarrier.io.out.shoudlBranch
-	IF.io.in.branchTarget := EXBarrier.io.out.branchTarget
+	// EX -> IF (jump/branch target, and if it should jump/branch)
+	IF.io.in.shouldBranch := EX.io.out.shoudlBranch && !EX.io.out.shouldFreeze
+	IF.io.in.branchTarget := EX.io.out.branchTarget
 
 	// EX -> IF, IFBarrier, IDBarrier (forwarding unit (RAW hazard, stalling))
 	IF.io.freeze := EX.io.out.shouldFreeze
 	IFBarrier.io.freeze := EX.io.out.shouldFreeze
 	IDBarrier.io.freeze := EX.io.out.shouldFreeze
+
+	IFBarrier.io.bubble := EX.io.out.shouldBubble
+	IDBarrier.io.bubble := EX.io.out.shouldBubble
 
 	//========================
 	// MEM -> MEMBarrier -> WB
@@ -132,8 +156,8 @@ class CPU extends MultiIOModule {
 	WB.io.in.writeAddress := MEMBarrier.io.out.writeAddress
 	
 	// WB -> ID (write to rd register (if regWrite))
-	ID.io.in.writeData := WB.io.out.rdData
-	ID.io.in.writeAddress := WB.io.out.writeAddress
-	ID.io.in.writeEnable := WB.io.out.controlSignals.regWrite
+	ID.io.in.RTWwriteData := WB.io.out.rdData
+	ID.io.in.RTWwriteAddress := WB.io.out.writeAddress
+	ID.io.in.RTWwriteEnable := WB.io.out.controlSignals.regWrite
 
 }

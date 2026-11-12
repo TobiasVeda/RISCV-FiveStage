@@ -45,6 +45,7 @@ class MemoryFetch() extends MultiIOModule {
 	/**
 	 * Your code here.
 	 */
+
 	
 	// For lw/sw, the ALU result is the memory address
 	DMEM.io.dataAddress := io.in.result // always wire, as writing is protected by memWrite

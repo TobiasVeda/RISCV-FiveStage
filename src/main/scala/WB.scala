@@ -22,8 +22,6 @@ class Writeback() extends MultiIOModule {
 		}
 	)
 
-	// POTENTIALLY TODO: separate returnAddress and ALUResult, and mux what is sent to rd
-
 	io.out.rdData := Mux(
 		io.in.controlSignals.memRead,
 		io.in.DMEMData,	// is LW, send data from DMEM to rd

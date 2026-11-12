@@ -49,5 +49,4 @@ class IFBarrier extends MultiIOModule {
 		io.out.instruction := io.in.instruction
 	}
 
-
 }

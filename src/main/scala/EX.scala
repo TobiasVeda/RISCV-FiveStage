@@ -25,9 +25,6 @@ class Execute extends MultiIOModule {
 				val immediate = Input(UInt(32.W))
 
 				// Forwarding unit
-				val RTWdataID = Input(UInt(32.W)) // ALUResult from write-through in ID
-				val RTWaddressID = Input(UInt(32.W)) // writeAddress write-through in ID
-				val RTWregWriteID = Input(Bool())
 				val dataMEM = Input(UInt(32.W)) // ALUResult from MEM
 				val addressMEM = Input(UInt(32.W)) // writeAddress from MEM
 				val regWriteMEM = Input(Bool())
@@ -49,47 +46,58 @@ class Execute extends MultiIOModule {
 		}
 	)
 
+
+
+
+	// === FORWARDING UNIT===
 	val shouldFreeze1 =
 		!io.in.op1Select &&
-		io.in.rs1Address === io.in.addressMEM &&
-		io.in.regWriteMEM &&
-		io.in.isLoad &&
-		io.in.rs1Address =/= 0.U
+			io.in.rs1Address === io.in.addressMEM &&
+			io.in.regWriteMEM &&
+			io.in.isLoad &&
+			io.in.rs1Address =/= 0.U
 	val shouldFreeze2 =
-		(!io.in.op2Select || io.in.controlSignals.memWrite) &&
-		io.in.rs2Address === io.in.addressMEM &&
-		io.in.regWriteMEM &&
-		io.in.isLoad &&
-		io.in.rs2Address =/= 0.U
+		(!io.in.op2Select || io.in.controlSignals.memWrite) && // SW is a dumb instruction :(
+			io.in.rs2Address === io.in.addressMEM &&
+			io.in.regWriteMEM &&
+			io.in.isLoad &&
+			io.in.rs2Address =/= 0.U
 	val shouldFreeze = shouldFreeze1 || shouldFreeze2
-	io.out.shouldFreeze := shouldFreeze
+
+	// If an instruction depends on a lw in MEM and sub in WB, a freeze occurs. lw is moved to WB, and sub to ID.
+	// rd is not available to EX unless we store it for one cycle
+	val prevAddressWB = RegNext(io.in.addressWB)
+	val prevRegWriteWB = RegNext(io.in.regWriteWB)
+	val prevDataWB = RegNext(io.in.dataWB)
+
+	val rs1 = MuxCase(io.in.rs1, Seq( // Forwarding unit for op1 to prevent RAW hazard
+			(io.in.rs1Address === io.in.addressMEM && io.in.regWriteMEM && io.in.rs1Address =/= 0.U) -> (io.in.dataMEM), // Check if register is in MEM,
+			(io.in.rs1Address === io.in.addressWB && io.in.regWriteWB && io.in.rs1Address =/= 0.U) -> (io.in.dataWB),	 // then check if is in WB.
+			(io.in.rs1Address === prevAddressWB && prevRegWriteWB && io.in.rs1Address =/= 0.U) -> (prevDataWB) 			 // Also need to check prev WB.
+		)																												 // Default is to use from ID
+	)
+	val rs2 = MuxCase(io.in.rs2, Seq( // Forwarding unit for op2 to prevent RAW hazard
+			(io.in.rs2Address === io.in.addressMEM && io.in.regWriteMEM && io.in.rs2Address =/= 0.U) -> (io.in.dataMEM), // Check if register is in MEM,
+			(io.in.rs2Address === io.in.addressWB && io.in.regWriteWB && io.in.rs2Address =/= 0.U) -> (io.in.dataWB),	 // then check if is in WB.
+			(io.in.rs2Address === prevAddressWB && prevRegWriteWB && io.in.rs2Address =/= 0.U) -> (prevDataWB),			 // Also need to check prev WB.
+		)																												 // Default is to use from ID
+	)
+	// === FORWARDING UNIT ===
 
 
+	// === ARITHMETIC LOGIC UNIT ===
 	// determine ALU operand 1 value
 	val op1 = Mux(
 		io.in.op1Select,
 		io.in.PC,
-		MuxCase(io.in.rs1, Seq( // Forwarding unit for op2 to prevent RAW hazard
-				(io.in.rs1Address === io.in.addressMEM && io.in.regWriteMEM && io.in.rs1Address =/= 0.U) -> (io.in.dataMEM),	// Check if register is in MEM,
-				(io.in.rs1Address === io.in.addressWB && io.in.regWriteWB && io.in.rs1Address =/= 0.U) -> (io.in.dataWB),		// then check if is in WB.
-				(io.in.rs1Address === io.in.RTWaddressID && io.in.RTWregWriteID && io.in.rs1Address =/= 0.U) -> (io.in.RTWdataID)
-			)																						// Default is to use from ID
-		)
+		rs1
 	)
 	// determine ALU operand 2 value
-	val rs2 = MuxCase(io.in.rs2, Seq( // Forwarding unit for op2 to prevent RAW hazard
-					(io.in.rs2Address === io.in.addressMEM && io.in.regWriteMEM && io.in.rs2Address =/= 0.U) -> (io.in.dataMEM),	// Check if register is in MEM,
-					(io.in.rs2Address === io.in.addressWB && io.in.regWriteWB && io.in.rs2Address =/= 0.U) -> (io.in.dataWB),		// then check if is in WB.
-					(io.in.rs2Address === io.in.RTWaddressID && io.in.RTWregWriteID && io.in.rs2Address =/= 0.U) -> (io.in.RTWdataID)
-				)																						// Default is to use from ID
-			)
 	val op2 = Mux(
 		io.in.op2Select,
 		io.in.immediate,
 		rs2
 	)
-
-
 	// ALU operations
 	val ALUoperationsMapping = Seq(
 		ADD    -> (op1 + op2),
@@ -107,15 +115,11 @@ class Execute extends MultiIOModule {
 		COPY_B -> op2,
 		DC -> 0.U
 	)
-
-
 	val ALUResult = MuxLookup(io.in.operation, 0.U(32.W), ALUoperationsMapping).asUInt
-	io.out.result := Mux(
-		io.in.controlSignals.jump,
-		io.in.PC + 4.U,
-		ALUResult
-	)
+	// === ARITHMETIC LOGIC UNIT ===
 
+	
+	// === BRANCH CALCULATOR ===
 	// branch type evaluation criteria
 	val branchCriteriaMapping = Seq(
 		branchType.eq 	-> (ALUResult === 0.U), // 1-1 = 0
@@ -128,11 +132,10 @@ class Execute extends MultiIOModule {
 		branchType.DC	-> (false.B)
 	)
 	val shouldBranch = MuxLookup(io.in.branchType, false.B, branchCriteriaMapping)
-	io.out.shoudlBranch := shouldBranch
 
 	// branch target
 	// Explicitly sets branchTarget as 0 when is not branch/jump. Not actually needed. "Correct" version below
-	io.out.branchTarget := MuxCase(0.U, Seq(							// default 0
+	val branchTarget = MuxCase(0.U, Seq(							// default 0
 			io.in.controlSignals.jump -> (ALUResult), 					// if jump, target is calculated from ALU PC+immediate (op1+op2)
 			io.in.controlSignals.branch -> (io.in.PC + io.in.immediate) // if branch, target is PC plus manually wired immediate
 		)
@@ -143,12 +146,23 @@ class Execute extends MultiIOModule {
 //		io.in.PC + io.in.immidiate,
 //		ALUResult
 //	)
+	// === BRANCH CALCULATOR ===
 
+
+	io.out.result := Mux(
+		io.in.controlSignals.jump,
+		io.in.PC + 4.U, // return address
+		ALUResult
+	)
 	io.out.controlSignals := io.in.controlSignals
 	io.out.writeAddress := io.in.writeAddress
 	io.out.rs2 := rs2
+	io.out.shoudlBranch := shouldBranch
+	io.out.branchTarget := branchTarget
+	io.out.shouldFreeze := shouldFreeze
 	io.out.shouldBubble := shouldBranch && !shouldFreeze
 
+	// send inert signals when freezing
 	when(shouldFreeze) {
 		io.out.result := 0.U
 		io.out.controlSignals := ControlSignals.nop

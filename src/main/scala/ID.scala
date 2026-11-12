@@ -41,10 +41,6 @@ class InstructionDecode extends MultiIOModule {
 				val rs2Address = Output(UInt(5.W))
 				val PC = Output(UInt(32.W))
 				val immediate = Output(UInt(32.W))
-
-				val RTWwriteEnable = Output(Bool())			// send to EX forwarding unit only
-				val RTWwriteData = Output(UInt(32.W))		// send to EX forwarding unit only
-				val RTWwriteAddress = Output(UInt(5.W))		// send to EX forwarding unit only
 			}
 		}
 	)
@@ -61,23 +57,20 @@ class InstructionDecode extends MultiIOModule {
 	/**
 	 * TODO: Your code here.
 	 */
-	
-	// Register File
+
+
+	// === REGISTER FILE ===
 	registers.io.readAddress1 := io.in.instruction.registerRs1 	// register source 1
 	registers.io.readAddress2 := io.in.instruction.registerRs2 	// register source 2
 	registers.io.writeEnable  := io.in.RTWwriteEnable			// passed from later stage (control signal)
 	registers.io.writeAddress := io.in.RTWwriteAddress 			// register destination, passed from later stage
 	registers.io.writeData    := io.in.RTWwriteData				// passed from later stage (result)
-	
-	io.out.writeAddress := io.in.instruction.registerRd // send on detour before going in through io.in.writeAddress
+	// === REGISTER FILE ===
 
+
+
+	// === INSTRUCTION DECODE ===
 	decoder.io.instruction := io.in.instruction.asTypeOf(new Instruction)
-
-	io.out.controlSignals := decoder.io.controlSignals
-	io.out.branchType := decoder.io.branchType
-	io.out.operation := decoder.io.ALUop
-
-
 
 	val ImmTypeMapping = Seq(
 		ITYPE -> io.in.instruction.immediateIType.pad(32).asUInt,
@@ -85,31 +78,40 @@ class InstructionDecode extends MultiIOModule {
 		BTYPE -> io.in.instruction.immediateBType.pad(32).asUInt,
 		UTYPE -> io.in.instruction.immediateUType.pad(32).asUInt,
 		JTYPE -> io.in.instruction.immediateJType.pad(32).asUInt,
-		//			ZTYPE -> io.instructionIn.immediateZType.asUInt	//shamt?
+		// ZTYPE -> io.instructionIn.immediateZType.asUInt
 	)
 	// Not always an immediate. Could be garbage, but won't be used if it is
 	val immediate:UInt = MuxLookup(decoder.io.immType, 0.U(32.W), ImmTypeMapping)
+	// === INSTRUCTION DECODE ===
 
-	io.out.op1Select := decoder.io.op1Select === 1.U
-	io.out.op2Select := decoder.io.op2Select === 1.U
-	io.out.rs1Address := io.in.instruction.registerRs1
-	io.out.rs2Address := io.in.instruction.registerRs2
-	io.out.PC := io.in.PC
-	io.out.immediate := immediate
-
-	io.out.rs1 := Mux(
+	
+	// === WRITE-THROUGH ===
+	val rs1 = Mux(
 		io.in.instruction.registerRs1 === io.in.RTWwriteAddress && io.in.RTWwriteEnable && io.in.RTWwriteAddress =/= 0.U,
 		io.in.RTWwriteData,
 		registers.io.readData1
 	)
-	io.out.rs2 := Mux(
+	val rs2 = Mux(
 		io.in.instruction.registerRs2 === io.in.RTWwriteAddress && io.in.RTWwriteEnable && io.in.RTWwriteAddress =/= 0.U,
 		io.in.RTWwriteData,
 		registers.io.readData2
 	)
+	// === WRITE-THROUGH ===
 
-	// Forward to EX. Needed if dependant instruction leaves WB before it can read it.
-	io.out.RTWwriteEnable := RegNext(io.in.RTWwriteEnable)
-	io.out.RTWwriteData := RegNext(io.in.RTWwriteData)
-	io.out.RTWwriteAddress := RegNext(io.in.RTWwriteAddress)
+
+	io.out.controlSignals := decoder.io.controlSignals
+	io.out.branchType := decoder.io.branchType
+	io.out.operation := decoder.io.ALUop
+	io.out.op1Select := decoder.io.op1Select === 1.U
+	io.out.op2Select := decoder.io.op2Select === 1.U
+
+	io.out.writeAddress := io.in.instruction.registerRd // send on detour before going in through io.in.writeAddress
+	io.out.rs1Address := io.in.instruction.registerRs1
+	io.out.rs2Address := io.in.instruction.registerRs2
+
+	io.out.rs1 := rs1
+	io.out.rs2 := rs2
+	io.out.PC := io.in.PC
+	io.out.immediate := immediate
+
 }
